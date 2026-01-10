@@ -1,68 +1,86 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../models/mood_entry.dart';
 
-// هذا هو "المزود" الذي ستراقبه الشاشة الرئيسية
 final moodProvider = StateNotifierProvider<MoodNotifier, List<MoodEntry>>((ref) {
   return MoodNotifier();
 });
 
 class MoodNotifier extends StateNotifier<List<MoodEntry>> {
   MoodNotifier() : super([]) {
-    _loadMoods();
+    loadMoods();
   }
 
-  // دالة لجلب البيانات بشكل مستمر
-  void _loadMoods() {
-    FirebaseFirestore.instance
-        .collection('moods') // تأكدي أن الاسم هنا يطابق الموجود في فايربيس
-        .orderBy('date', descending: true) // ترتيب حسب التاريخ (الأحدث أولاً)
-        .snapshots()
-        .listen((snapshot) {
-      // تحويل البيانات القادمة من فايربيس إلى قائمة moods
-      final moods = snapshot.docs.map((doc) {
-        final data = doc.data();
-        // ضمان وجود ID
-        data['id'] = doc.id; 
-        return MoodEntry.fromMap(data);
-      }).toList();
+  // دالة تحميل البيانات
+  Future<void> loadMoods() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
 
-      // تحديث الحالة لتظهر في الشاشة
-      state = moods;
-    }, onError: (error) {
-      print("Error loading moods: $error");
-    });
-  }
-
-  // دالة الإضافة (موجودة للتأكيد)
-  Future<void> addMood(MoodEntry mood) async {
-    await FirebaseFirestore.instance.collection('moods').add(mood.toMap());
-  }
-
-  // دالة التعديل
-  Future<void> updateMood(MoodEntry mood) async {
-    // نبحث عن المستند الذي يملك نفس الـ ID ونحدثه
-    // ملاحظة: بما أننا نستخدم Auto-ID من فايربيس، سنبحث عن طريق الحقل id المخزن
     final snapshot = await FirebaseFirestore.instance
         .collection('moods')
-        .where('id', isEqualTo: mood.id)
+        .where('userId', isEqualTo: user.uid)
+        .orderBy('date', descending: true)
         .get();
 
-    for (var doc in snapshot.docs) {
-      await doc.reference.update(mood.toMap());
+    state = snapshot.docs.map((doc) {
+      // 1. التعديل هنا لحل مشكلة fromMap
+      final data = doc.data();
+      data['id'] = doc.id; // نضيف الـ ID يدوياً للبيانات قبل إرسالها للمودل
+      return MoodEntry.fromMap(data);
+    }).toList();
+  }
+
+  // دالة الإضافة
+  Future<void> addMood(MoodEntry mood) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final docRef = await FirebaseFirestore.instance.collection('moods').add({
+      ...mood.toMap(),
+      'userId': user.uid,
+    });
+
+    // 2. التعديل هنا لحل مشكلة icon
+    final newMood = MoodEntry(
+      id: docRef.id,
+      mood: mood.mood,
+      note: mood.note,
+      date: mood.date,
+      imageUrl: mood.imageUrl,
+      icon: mood.icon, // أضفنا الأيقونة لأنها مطلوبة
+    );
+    
+    state = [newMood, ...state];
+  }
+
+  // دالة الحذف (التي تحل المشكلة الأصلية)
+  Future<void> deleteMood(String moodId) async {
+    try {
+      // الحذف من فايربيس
+      await FirebaseFirestore.instance.collection('moods').doc(moodId).delete();
+
+      // الحذف من التطبيق
+      state = state.where((mood) => mood.id != moodId).toList();
+    } catch (e) {
+      print("Error deleting mood: $e");
     }
   }
 
-  // دالة الحذف
-  Future<void> deleteMood(String id) async {
-    final snapshot = await FirebaseFirestore.instance
-        .collection('moods')
-        .where('id', isEqualTo: id)
-        .get();
+  // دالة التعديل
+  Future<void> updateMood(MoodEntry updatedMood) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('moods')
+          .doc(updatedMood.id)
+          .update(updatedMood.toMap());
 
-    for (var doc in snapshot.docs) {
-      await doc.reference.delete();
+      state = state.map((mood) {
+        return mood.id == updatedMood.id ? updatedMood : mood;
+      }).toList();
+    } catch (e) {
+      print("Error updating mood: $e");
     }
   }
 }
