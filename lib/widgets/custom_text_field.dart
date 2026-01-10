@@ -2,28 +2,28 @@ import 'package:flutter/material.dart';
 
 class CustomTextField extends StatelessWidget {
   final TextEditingController controller;
-  final String label;
-  final int maxLines;
+  final String hint; // هذا هو الاسم الذي كانت تشتكي منه الشاشة
 
   const CustomTextField({
     super.key,
     required this.controller,
-    required this.label,
-    this.maxLines = 1,
+    required this.hint, // تأكدنا أنه مطلوب هنا
   });
 
   @override
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
-      maxLines: maxLines,
+      maxLines: 3,
       decoration: InputDecoration(
-        labelText: label,
+        hintText: hint, // نستخدمه هنا
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
         ),
         filled: true,
-        fillColor: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.3),
+        fillColor: Theme.of(context).brightness == Brightness.dark 
+            ? Colors.grey[800] 
+            : Colors.grey[100],
       ),
     );
   }

@@ -1,63 +1,70 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../models/mood_entry.dart';
 
+// هذا هو "المزود" الذي ستراقبه الشاشة الرئيسية
+final moodProvider = StateNotifierProvider<MoodNotifier, List<MoodEntry>>((ref) {
+  return MoodNotifier();
+});
 
 class MoodNotifier extends StateNotifier<List<MoodEntry>> {
-  final FirebaseFirestore db = FirebaseFirestore.instance;
-
   MoodNotifier() : super([]) {
     _loadMoods();
   }
 
+  // دالة لجلب البيانات بشكل مستمر
   void _loadMoods() {
-    final user = FirebaseAuth.instance.currentUser;
-
-    if (user == null) {
-      state = [];
-      return;
-    }
-
-    db.collection('moods')
-        .where('userId', isEqualTo: user.uid)
-        .orderBy('date', descending: true)
+    FirebaseFirestore.instance
+        .collection('moods') // تأكدي أن الاسم هنا يطابق الموجود في فايربيس
+        .orderBy('date', descending: true) // ترتيب حسب التاريخ (الأحدث أولاً)
         .snapshots()
         .listen((snapshot) {
-      final List<MoodEntry> loadedMoods = snapshot.docs.map((doc) {
-        return MoodEntry.fromMap(doc.data());
+      // تحويل البيانات القادمة من فايربيس إلى قائمة moods
+      final moods = snapshot.docs.map((doc) {
+        final data = doc.data();
+        // ضمان وجود ID
+        data['id'] = doc.id; 
+        return MoodEntry.fromMap(data);
       }).toList();
-      state = loadedMoods;
+
+      // تحديث الحالة لتظهر في الشاشة
+      state = moods;
+    }, onError: (error) {
+      print("Error loading moods: $error");
     });
   }
 
-  // دالة الإضافة
+  // دالة الإضافة (موجودة للتأكيد)
   Future<void> addMood(MoodEntry mood) async {
-    try {
-      await db.collection('moods').doc(mood.id).set(mood.toMap());
-    } catch (e) {
-      // Error handling
-    }
+    await FirebaseFirestore.instance.collection('moods').add(mood.toMap());
   }
 
-  // دالة التعديل (الجديدة)
+  // دالة التعديل
   Future<void> updateMood(MoodEntry mood) async {
-    try {
-      await db.collection('moods').doc(mood.id).update(mood.toMap());
-    } catch (e) {
-      // Error handling
+    // نبحث عن المستند الذي يملك نفس الـ ID ونحدثه
+    // ملاحظة: بما أننا نستخدم Auto-ID من فايربيس، سنبحث عن طريق الحقل id المخزن
+    final snapshot = await FirebaseFirestore.instance
+        .collection('moods')
+        .where('id', isEqualTo: mood.id)
+        .get();
+
+    for (var doc in snapshot.docs) {
+      await doc.reference.update(mood.toMap());
     }
   }
 
   // دالة الحذف
   Future<void> deleteMood(String id) async {
-    await db.collection('moods').doc(id).delete();
+    final snapshot = await FirebaseFirestore.instance
+        .collection('moods')
+        .where('id', isEqualTo: id)
+        .get();
+
+    for (var doc in snapshot.docs) {
+      await doc.reference.delete();
+    }
   }
 }
-
-final moodProvider = StateNotifierProvider.autoDispose<MoodNotifier, List<MoodEntry>>((ref) {
-  return MoodNotifier();
-});
 
 

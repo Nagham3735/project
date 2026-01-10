@@ -13,7 +13,7 @@ class FilterWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // قائمة المزاجات الثابتة
-    final moods = ['Happy', 'Sad', 'Angry', 'Neutral', 'Excited'];
+    final moods = ['Happy', 'Sad', 'Angry', 'Excited', 'Tired' ,'Relaxed'];
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
